@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { theme } from '../auth/theme';
+import { admin as a } from './adminStyles';
+
+const OFFLINE = "The user list can't load: the sign-in database isn't reachable. Zerodha controls above still work.";
 
 const TABS = [{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }];
 
@@ -33,7 +36,7 @@ export default function UsersSection({ apiFetch }) {
         const r = await apiFetch(`/api/admin/users?status=${requestStatus}`);
         if (requestIdRef.current !== requestId) return; // a newer request superseded this one; drop the stale response
         setLoading(false);
-        if (r.ok) setUsers(r.data.users || []); else setError(r.message);
+        if (r.ok) setUsers(r.data.users || []); else setError(r.code === 'auth_unavailable' ? OFFLINE : r.message);
     }, [apiFetch, status]);
 
     useEffect(() => { load(); }, [load]);
@@ -61,57 +64,57 @@ export default function UsersSection({ apiFetch }) {
         setBusyId(user.id); setError(null);
         const r = await apiFetch(`/api/admin/users/${user.id}/${action}`, { method: 'POST' });
         setBusyId(null);
-        if (r.ok) { load(); loadCounts(); } else setError(r.message);
+        if (r.ok) { load(); loadCounts(); } else setError(r.code === 'auth_unavailable' ? OFFLINE : r.message);
     }
 
     const shown = users.filter((u) => (u.email || '').toLowerCase().includes(query.trim().toLowerCase()));
 
     return (
-        <section className={`${c.card} flex flex-col gap-4`}>
-            <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold">Users</h2>
-                <div role="tablist" className={c.tabs}>
+        <section className={a.section} aria-labelledby="users-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="users-heading" className={a.heading}>Users</h2>
+                <div role="tablist" aria-label="Filter users by status" className={a.tabs}>
                     {TABS.map((t) => (
                         <button key={t.value} type="button" role="tab" aria-selected={status === t.value}
-                            className={status === t.value ? c.tabOn : c.tabOff} onClick={() => setStatus(t.value)}>
+                            className={status === t.value ? a.tabOn : a.tabOff} onClick={() => setStatus(t.value)}>
                             {counts[t.value] === undefined ? t.label : `${t.label} (${counts[t.value]})`}
                         </button>
                     ))}
                 </div>
             </div>
             {error && <div role="alert" className={c.error}>{error}</div>}
-            <input type="search" aria-label="Find by email" placeholder="Find by email" className={c.input}
+            <input type="search" aria-label="Find by email" placeholder="Find by email" className={`${c.input} sm:max-w-sm`}
                 value={query} onChange={(e) => setQuery(e.target.value)} />
-            {loading ? <p className={c.muted}>Loading…</p> : shown.length === 0 ? <p className={c.muted}>No {status} users.</p> : (
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                        <thead><tr className={c.muted}><th className="py-2">Name</th><th>Email</th><th>Mobile</th><th>Signed up via</th><th>Joined</th><th>Plan</th><th /></tr></thead>
+            {loading ? <p className={a.hint}>Loading…</p> : error ? null : shown.length === 0 ? <p className={a.body}>No {status} users{query.trim() ? ' match that email' : ''}.</p> : (
+                <div className="-mx-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
+                    <table className="w-full min-w-[720px] text-left text-sm [&_td]:py-3 [&_td]:pr-4 [&_th]:pb-2 [&_th]:pr-4 [&_th]:font-semibold">
+                        <thead><tr className="text-xs text-slate-500"><th>Name</th><th>Email</th><th>Mobile</th><th>Signed up via</th><th>Joined</th><th>Plan</th><th><span className="sr-only">Actions</span></th></tr></thead>
                         <tbody>
                             {shown.map((u) => (
-                                <tr key={u.id} className="border-t border-current/10">
-                                    <td className="py-2 font-semibold">{u.full_name || '—'}</td>
+                                <tr key={u.id} className="border-t border-[#1e293b] align-middle">
+                                    <td className="font-semibold text-slate-100">{u.full_name || '—'}</td>
                                     <td>{u.email || '—'}</td>
                                     <td>{u.phone || <span className={c.muted}>not verified</span>}</td>
                                     <td>{u.signup_provider}</td>
                                     <td>{new Date(u.created_at).toLocaleDateString('en-IN')}</td>
                                     <td>{planLabel(u)}</td>
-                                    <td className="flex justify-end gap-2 py-2">
+                                    <td><div className="flex justify-end gap-2">
                                         {u.role !== 'admin' && (
-                                            <button type="button" className={c.secondary}
+                                            <button type="button" className={a.small}
                                                 aria-label={u.comp_pro ? `Remove complimentary Pro from ${u.full_name || u.email}` : `Give ${u.full_name || u.email} complimentary Pro`}
                                                 disabled={busyId === u.id} onClick={() => act(u, u.comp_pro ? 'revoke_comp' : 'grant_comp')}>
                                                 {u.comp_pro ? 'Remove comp' : 'Comp Pro'}
                                             </button>
                                         )}
                                         {status !== 'approved' && (
-                                            <button type="button" className={c.secondary} aria-label={`Approve ${u.full_name || u.email}`}
+                                            <button type="button" className={a.small} aria-label={`Approve ${u.full_name || u.email}`}
                                                 disabled={busyId === u.id} onClick={() => act(u, 'approve')}>Approve</button>
                                         )}
                                         {status !== 'rejected' && (
-                                            <button type="button" className={c.secondary} aria-label={`Reject ${u.full_name || u.email}`}
+                                            <button type="button" className={a.small} aria-label={`Reject ${u.full_name || u.email}`}
                                                 disabled={busyId === u.id} onClick={() => act(u, 'reject')}>Reject</button>
                                         )}
-                                    </td>
+                                    </div></td>
                                 </tr>
                             ))}
                         </tbody>
