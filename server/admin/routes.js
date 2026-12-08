@@ -3,6 +3,8 @@ import { sendError } from '../auth/errors.js';
 import { wrap } from '../auth/middleware.js';
 
 const STATUSES = new Set(['pending', 'approved', 'rejected']);
+// The master login has no Supabase user row, so it is recorded as no actor.
+const actorOf = (req) => (req.auth.master ? null : req.auth.userId);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createAdminRouter({ auth, profileAdmin, profiles, notifier, requireMobile = false }) {
@@ -38,7 +40,7 @@ export function createAdminRouter({ auth, profileAdmin, profiles, notifier, requ
                         return sendError(res, 'not_found', 'No such user.');
                     }
                 }
-                updated = await profileAdmin.setStatus(id, status, req.auth.userId);
+                updated = await profileAdmin.setStatus(id, status, actorOf(req));
             } catch (err) {
                 console.error(`[admin] ${action} failed:`, err.message);
                 return sendError(res, 'auth_unavailable');
@@ -47,7 +49,7 @@ export function createAdminRouter({ auth, profileAdmin, profiles, notifier, requ
 
             profiles.bust(id);
             try {
-                await profileAdmin.audit(req.auth.userId, id, action);
+                await profileAdmin.audit(actorOf(req), id, action);
             } catch (err) {
                 console.error(`[admin] audit write failed for ${action} ${id}:`, err.message);
             }
@@ -69,7 +71,7 @@ export function createAdminRouter({ auth, profileAdmin, profiles, notifier, requ
             }
             if (!updated) return sendError(res, 'not_found', 'No such user.');
             try {
-                await profileAdmin.audit(req.auth.userId, id, action);
+                await profileAdmin.audit(actorOf(req), id, action);
             } catch (err) {
                 console.error(`[admin] audit write failed for ${action} ${id}:`, err.message);
             }

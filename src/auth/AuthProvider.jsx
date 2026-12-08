@@ -9,6 +9,9 @@ import { setUserNamespace, migrateToUserNamespace } from './userStorage';
 
 const AuthContext = createContext(null);
 const CLAIMED_KEY = 'funnel_claimed_session';
+// Master login (fixed username/password, no Supabase): { token, name, expiresAt } from /api/master-login.
+const MASTER_KEY = 'funnel_master_session';
+const MASTER_USER_ID = 'master';
 const PROFILE_FIELDS = 'id,full_name,email,phone,status,role';
 const CLAIM_RETRY_MS = 1000;
 const SESSION_WATCH_MS = 15000;
@@ -64,6 +67,22 @@ const EXPIRED_LINK_DESCRIPTION = 'Email link is invalid or has expired';
 
 const result = (error) => ({ error: friendlyError(error), code: error?.code ?? null });
 
+function readMaster() {
+    try {
+        const m = JSON.parse(localStorage.getItem(MASTER_KEY) || 'null');
+        return m?.token && m.expiresAt > Date.now() ? m : null;
+    } catch {
+        return null;
+    }
+}
+
+function writeMaster(m) {
+    try {
+        if (m) localStorage.setItem(MASTER_KEY, JSON.stringify(m));
+        else localStorage.removeItem(MASTER_KEY);
+    } catch {}
+}
+
 export function AuthProvider({ children, client: clientProp, requireMobile = REQUIRE_MOBILE }) {
     const client = useMemo(() => {
         try {
@@ -82,6 +101,9 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
     const [claiming, setClaiming] = useState(false);
     const [startupError, setStartupError] = useState(false);
     const [claimError, setClaimError] = useState(false);
+    const [master, setMaster_] = useState(readMaster);
+    const masterRef = useRef(master);
+    const setMaster = useCallback((m) => { masterRef.current = m; writeMaster(m); setMaster_(m); }, []);
     const sessionRef = useRef(null);
     const claimingRef = useRef(false);
     const claimingSidRef = useRef(null);
@@ -198,11 +220,12 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
     const userId = session?.user?.id ?? null;
     const phoneVerified = Boolean(session?.user?.phone_confirmed_at);
     useEffect(() => {
+        if (master) { setUserNamespace(MASTER_USER_ID); return; }
         if (userId) migrateToUserNamespace(userId, sessionRef.current?.user?.email ?? null);
         setUserNamespace(userId);
         if (userId) { setProfile(null); setProfileError(false); loadProfile(userId); }
         else { setProfile(null); setProfileError(false); }
-    }, [userId, phoneVerified, loadProfile]);
+    }, [userId, phoneVerified, loadProfile, master]);
 
     const refreshSessionState = useCallback(async () => {
         if (!client) return { code: 'startup_error' };
@@ -212,12 +235,38 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
     }, [client, adoptSession]);
 
     const apiFetch = useMemo(() => createApiFetch({
-        getAccessToken: async () => (client ? (await client.auth.getSession()).data.session?.access_token ?? null : null),
-        onSignedInElsewhere: () => { if (!claimingRef.current) setDisplaced(true); },
-        onUnauthenticated: () => { client?.auth.signOut({ scope: 'local' }); },
-    }), [client]);
+        getAccessToken: async () => {
+            if (masterRef.current) return masterRef.current.token;
+            return client ? (await client.auth.getSession()).data.session?.access_token ?? null : null;
+        },
+        onSignedInElsewhere: () => { if (!masterRef.current && !claimingRef.current) setDisplaced(true); },
+        onUnauthenticated: () => {
+            if (masterRef.current) { setMaster(null); return; } // master token expired or secret rotated
+            client?.auth.signOut({ scope: 'local' });
+        },
+    }), [client, setMaster]);
 
     const actions = useMemo(() => ({
+        signInWithMaster: async (username, password) => {
+            let res;
+            try {
+                res = await fetch('/api/master-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ username, password }),
+                });
+            } catch {
+                return { error: 'Could not reach the server. Please try again.', code: 'network' };
+            }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.token) {
+                const message = res.status === 404 ? 'Username sign-in is not enabled on this server.' : (data.message || 'Sign-in failed.');
+                return { error: message, code: data.code || 'internal' };
+            }
+            setMaster({ token: data.token, name: data.user?.name || username, expiresAt: data.expiresAt });
+            setDisplaced(false);
+            return { error: null, code: null };
+        },
         signInWithGoogle: async () => result((await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: origin } })).error),
         signInWithPassword: async (email, password) => result((await client.auth.signInWithPassword({ email: email.trim(), password })).error),
         signUpWithEmail: async ({ name, email, password }) => result((await client.auth.signUp({
@@ -258,6 +307,7 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
             return result(error);
         },
         signOut: async () => {
+            if (masterRef.current) { setMaster(null); return result(null); }
             if (!client) return NO_CLIENT_RESULT;
             const { error } = await client.auth.signOut({ scope: 'global' });
             if (!error) {
@@ -267,6 +317,7 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
             return result(error);
         },
         signOutHere: async () => {
+            if (masterRef.current) { setMaster(null); return result(null); }
             if (!client) return NO_CLIENT_RESULT;
             const { error } = await client.auth.signOut({ scope: 'local' });
             if (!error) {
@@ -287,15 +338,15 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
             const s = sessionRef.current;
             if (s) await claimIfNew(s);
         },
-    }), [client, origin, loadProfile, refreshSessionState, claimIfNew]);
+    }), [client, origin, loadProfile, refreshSessionState, claimIfNew, setMaster]);
 
-    const screen = claiming ? 'loading' : screenFor({ loading, recovery, linkError, session, profile, profileError, startupError, claimError, requireMobile });
-    const accessToken = session?.access_token ?? null;
+    const screen = master ? 'app' : claiming ? 'loading' : screenFor({ loading, recovery, linkError, session, profile, profileError, startupError, claimError, requireMobile });
+    const accessToken = master ? master.token : session?.access_token ?? null;
 
     // Displacement normally arrives over the hub WebSocket or an API 401. When the socket is
     // off (market data disabled) neither fires, so while in the app we also check the
     // account's claimed session every 15 s.
-    const watchSession = screen === 'app' && !displaced && Boolean(client) && Boolean(userId);
+    const watchSession = !master && screen === 'app' && !displaced && Boolean(client) && Boolean(userId);
     useEffect(() => {
         if (!watchSession) return undefined;
         const mySid = sessionIdOf(accessToken);
@@ -314,13 +365,25 @@ export function AuthProvider({ children, client: clientProp, requireMobile = REQ
         return () => { active = false; clearInterval(id); };
     }, [watchSession, client, userId, accessToken]);
 
+    // The master account stands in for a Supabase session + an approved admin profile.
+    const masterSession = useMemo(() => (master
+        ? { access_token: master.token, user: { id: MASTER_USER_ID, email: null, user_metadata: { full_name: master.name } } }
+        : null), [master]);
+    const masterProfile = useMemo(() => (master
+        ? { id: MASTER_USER_ID, full_name: master.name, email: null, phone: null, status: 'approved', role: 'admin' }
+        : null), [master]);
+    const effSession = masterSession ?? session;
+    const effProfile = masterProfile ?? profile;
+
     const value = useMemo(() => ({
         screen,
-        loading, session, user: session?.user ?? null, profile, profileError, recovery, linkError, displaced, claimError,
+        loading: master ? false : loading, session: effSession, user: effSession?.user ?? null, profile: effProfile,
+        profileError: master ? false : profileError, recovery, linkError, displaced: master ? false : displaced, claimError,
+        isMaster: Boolean(master),
         accessToken,
         apiFetch,
         ...actions,
-    }), [screen, loading, recovery, linkError, session, profile, profileError, displaced, claimError, accessToken, apiFetch, actions]);
+    }), [screen, master, loading, recovery, linkError, effSession, effProfile, profileError, displaced, claimError, accessToken, apiFetch, actions]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

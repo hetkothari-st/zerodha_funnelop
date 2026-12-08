@@ -12,6 +12,9 @@ export function loadConfig(env, { defaultPort }) {
         hubUrl: env.WS_HUB_URL || 'http://127.0.0.1:8765',
         hubPublicUrl: env.HUB_PUBLIC_URL || '',
         hubSharedSecret: env.HUB_SHARED_SECRET,
+        // Fixed login that works without Supabase; off unless both are set.
+        masterUsername: (env.MASTER_USERNAME || '').trim(),
+        masterPassword: env.MASTER_PASSWORD || '',
         kiteApiKey: env.ZERODHA_API_KEY || '',
         kiteApiSecret: env.ZERODHA_API_SECRET || '',
         kiteAccessToken: env.ZERODHA_ACCESS_TOKEN || '',

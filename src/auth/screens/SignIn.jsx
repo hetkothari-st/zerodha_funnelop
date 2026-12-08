@@ -3,6 +3,7 @@ import { useAuth } from '../AuthProvider';
 import { theme } from '../theme';
 import { Title, Field, PrimaryButton, GoogleButton, Divider, Tabs, Notice, TextButton, Legal } from '../ui';
 import PhoneOtpForm from '../PhoneOtpForm';
+import MasterLoginForm from '../MasterLoginForm';
 import { isEmail } from '../core/validators';
 
 export default function SignIn({ onSwitch, onForgot }) {
@@ -55,7 +56,7 @@ export default function SignIn({ onSwitch, onForgot }) {
             <Title title="Sign in" subtitle={theme.tagline} />
             <GoogleButton busy={googleBusy} onClick={onGoogle} />
             <Divider />
-            <Tabs value={tab} onChange={(v) => { setTab(v); setError(null); }} options={[{ value: 'email', label: 'Email' }, { value: 'mobile', label: 'Mobile OTP' }]} />
+            <Tabs value={tab} onChange={(v) => { setTab(v); setError(null); }} options={[{ value: 'email', label: 'Email' }, { value: 'mobile', label: 'Mobile OTP' }, { value: 'username', label: 'Username' }]} />
             {tab === 'email' ? (
                 <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate>
                     <Field id="signin-email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -66,6 +67,8 @@ export default function SignIn({ onSwitch, onForgot }) {
                     <Notice kind="info">{info}</Notice>
                     <PrimaryButton busy={busy}>Sign in</PrimaryButton>
                 </form>
+            ) : tab === 'username' ? (
+                <MasterLoginForm idPrefix="signin-master" />
             ) : (
                 <PhoneOtpForm idPrefix="signin"
                     sendCode={(phone) => auth.sendPhoneOtp(phone, { createUser: false })}

@@ -38,6 +38,10 @@ export function createBillingRouter({ auth, billing, razorpay, planId, keyId, we
     const router = express.Router();
 
     router.get('/api/billing/status', ...auth.requireUser, wrap(async (req, res) => {
+        // Master login has no billing rows; it is always Pro, like an admin.
+        if (req.auth.master) {
+            return res.json({ plan: 'pro', source: 'admin', until: null, status: null, cancelAtPeriodEnd: false, manageUrl: null, priceLabel, resumable: false });
+        }
         try {
             const userId = req.auth.userId;
             const [ent, sub] = await Promise.all([billing.entitlement(userId), billing.latestSubscription(userId)]);

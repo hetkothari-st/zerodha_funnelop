@@ -5,7 +5,7 @@ export const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, nex
 
 // Chains: requireUser = signed in + approved + current session.
 //         requireAdmin = requireUser + role admin.
-export function createAuthMiddleware({ verify, profiles }) {
+export function createAuthMiddleware({ verify, profiles, master = null }) {
     function bearer(req) {
         const header = req.get('authorization') || '';
         return header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -24,6 +24,13 @@ export function createAuthMiddleware({ verify, profiles }) {
     async function authenticate(req, res, next) {
         const token = bearer(req);
         if (!token) return sendError(res, 'unauthenticated');
+        // Master login: self-signed token, no Supabase lookup; always an approved admin.
+        if (master?.isMasterToken(token)) {
+            const identity = master.verify(token);
+            if (!identity) return sendError(res, 'unauthenticated');
+            req.auth = { ...identity, master: true, profile: master.profile(identity.sessionId) };
+            return next();
+        }
         try {
             req.auth = await verify(token);
         } catch (err) {
