@@ -3,7 +3,7 @@ import { Plus, Trash2, X, ChevronDown, Check, GripVertical, Eraser, Zap, LogOut 
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion';
-import contractsData from '../contracts_nsefo.json';
+import { useContracts } from '../lib/contracts';
 
 function cn(...inputs) {
     return twMerge(clsx(inputs));
@@ -76,6 +76,7 @@ const LogRow = memo(React.forwardRef(({ log, token, side, timeTick }, ref) => {
 
 const DraggableColumn = ({ token, isAtm, onDragStateChange, logs, onRemove, onUpdateQty, onUpdateStrike, onUpdateType, onUpdateWidth, onClearLogs, timeTick, showNetQtyBreakdown }) => {
     const controls = useDragControls();
+    const contractsData = useContracts();
     const columnWidth = token.width || 300;
 
     // Net Quantity Calculation Logic
@@ -164,7 +165,7 @@ const DraggableColumn = ({ token, isAtm, onDragStateChange, logs, onRemove, onUp
         );
         const strikes = [...new Set(filtered.map(c => Number(c.st)))];
         return strikes.sort((a, b) => a - b);
-    }, [token.index, token.expiry, token.strike]); // Added token.strike to dependecy if needed, though mostly index/expiry matters
+    }, [contractsData, token.index, token.expiry, token.strike]); // Added token.strike to dependecy if needed, though mostly index/expiry matters
 
     const [isEditingStrike, setIsEditingStrike] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
@@ -470,6 +471,8 @@ const VerticalLayout = ({
     depthDataRef,
     onClearLogs,
 }) => {
+    const contractsData = useContracts();
+
     // --- Top Bar State (Unchanged) ---
     const [globalIndex, setGlobalIndex] = useState('NIFTY');
     const [globalExpiry, setGlobalExpiry] = useState('');
@@ -585,7 +588,7 @@ const VerticalLayout = ({
         const filtered = contractsData.filter(c => c.s === searchIndex);
         const expiries = [...new Set(filtered.map(c => c.e))].sort();
         return expiries;
-    }, [globalIndex]);
+    }, [contractsData, globalIndex]);
 
     useEffect(() => {
         if (availableExpiries.length > 0 && !availableExpiries.includes(globalExpiry)) {

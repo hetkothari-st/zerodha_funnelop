@@ -3,7 +3,7 @@ import { Bell, ChevronDown, Check, Trash2, X, PanelLeftClose, Zap, LogOut } from
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import contractsData from '../contracts_nsefo.json';
+import { useContracts } from '../lib/contracts';
 import { useEntitlement } from '../billing/EntitlementProvider';
 import { ProBadge, useProAction } from '../billing/ProGate';
 
@@ -355,6 +355,8 @@ const OriginalLayout = memo(({
     isSidebarVisible,
     onToggleSidebar,
 }) => {
+    const contractsData = useContracts();
+
     // --- Config Bar State ---
     const [config, setConfig] = useState(() => {
         const saved = localStorage.getItem('mt_config_original');
@@ -437,7 +439,7 @@ const OriginalLayout = memo(({
         const exactMatches = filtered.filter(c => Number(c.st).toFixed(5) === strikeVal);
         const source = exactMatches.length > 0 ? exactMatches : filtered;
         return [...new Set(source.map(c => c.e))].sort();
-    }, [config.index, config.centerStrike]);
+    }, [contractsData, config.index, config.centerStrike]);
 
     useEffect(() => {
         if (availableExpiries.length > 0 && !availableExpiries.includes(config.expiry)) {
@@ -607,7 +609,7 @@ const OriginalLayout = memo(({
             onUpdateTokenStrike(id, newStrike, contract.t, contract.ns);
             setActiveStrikeEditor(null);
         }
-    }, [onUpdateTokenStrike]);
+    }, [contractsData, onUpdateTokenStrike]);
 
     // ─── RENDER ──────────────────────────────────────────────────────
 

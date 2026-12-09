@@ -4,7 +4,7 @@
     "version": "1.0.0",
     "type": "module",
     "scripts": {
-        "dev": "python scripts/parse_contracts.py && vite",
+        "dev": "vite",
         "dev:vite": "vite",
         "start": "node server/index.js",
         "build": "vite build",

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ZERODHA_CONFIG } from '../config/zerodha';
 import instrumentMap from '../instrument_map.json';
+import { instrumentTokenFor, exchangeTokenFor } from '../lib/contracts';
 import { hubUrlWithToken, reconnectPolicy, nextRetryDelay } from '../lib/hubUrl';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -159,12 +160,18 @@ function parseBinaryMessage(arrayBuffer) {
 }
 
 // ── Token Mapping ────────────────────────────────────────────────────
-// Maps between the app's exchange tokens (from contracts_nsefo.json)
+// Maps between the app's exchange tokens (from /api/contracts)
 // and Zerodha's instrument_tokens.
 //
 // Formula: instrument_token = exchange_token * 256 + exchange_code
 // This is verified against Zerodha's instrument list.
 // ─────────────────────────────────────────────────────────────────────
+
+// Subscription exchange codes ('NSEFO', 'BSEFO', 'NSE', …) -> Kite exchange.
+function kiteExchange(xchg) {
+    if (xchg === 'NSE' || xchg === 'BSE') return xchg;
+    return xchg === 'BSEFO' || xchg === 'BFO' ? 'BFO' : 'NFO';
+}
 
 function exchangeTokenToInstrumentToken(exchangeToken, exchange = 'NFO') {
     const code = ZERODHA_CONFIG.EXCHANGE_CODES[exchange] || 2;
@@ -239,6 +246,10 @@ export const useMarketData = (enabled = true, onMessage = null, onDepthPacket = 
 
     // ── Resolve app token → Zerodha instrument_token ─────────────
     const resolveInstrumentToken = useCallback((exchangeToken, exchange = 'NFO') => {
+        // Today's live contract list wins: exchange tokens are recycled across expiries.
+        const live = instrumentTokenFor(exchangeToken);
+        if (live) return live;
+
         // Check if we have it from the instrument list
         const fromMap = reverseTokenMap.current.get(String(exchangeToken));
         if (fromMap) return fromMap;
@@ -262,6 +273,9 @@ export const useMarketData = (enabled = true, onMessage = null, onDepthPacket = 
                 if (name === indexName) return oldTkn;
             }
         }
+
+        const live = exchangeTokenFor(instrumentToken);
+        if (live) return live;
 
         // Check instrument list map
         const fromMap = tokenMap.current.get(instrumentToken);
@@ -320,8 +334,7 @@ export const useMarketData = (enabled = true, onMessage = null, onDepthPacket = 
 
             if (allTokens.length > 0) {
                 const instrumentTokens = allTokens.map(q => {
-                    const exchange = (q.Xchg === 'NSE' || q.Xchg === 'BSE') ? q.Xchg : 'NFO';
-                    return resolveInstrumentToken(q.Tkn, exchange);
+                    return resolveInstrumentToken(q.Tkn, kiteExchange(q.Xchg));
                 }).filter(Boolean);
 
                 // Always subscribe to index tokens
@@ -484,8 +497,7 @@ export const useMarketData = (enabled = true, onMessage = null, onDepthPacket = 
             activeSubscriptions.current.forEach((quote, tkn) => {
                 const lastTime = lastPacketTimes.current.get(String(tkn)) || 0;
                 if (now - lastTime > 30000) {
-                    const exchange = (quote.Xchg === 'NSE' || quote.Xchg === 'BSE') ? quote.Xchg : 'NFO';
-                    const instToken = resolveInstrumentToken(tkn, exchange);
+                    const instToken = resolveInstrumentToken(tkn, kiteExchange(quote.Xchg));
                     if (instToken) staleTokens.push(instToken);
                     lastPacketTimes.current.set(String(tkn), now);
                 }
@@ -513,8 +525,7 @@ export const useMarketData = (enabled = true, onMessage = null, onDepthPacket = 
 
         if (ws.current?.readyState === WebSocket.OPEN && isReady.current) {
             const instrumentTokens = quotes.map(q => {
-                const exchange = q.Xchg === 'NSEFO' ? 'NFO' : q.Xchg === 'BSEFO' ? 'BFO' : q.Xchg;
-                return resolveInstrumentToken(q.Tkn, exchange);
+                return resolveInstrumentToken(q.Tkn, kiteExchange(q.Xchg));
             }).filter(Boolean);
 
             if (instrumentTokens.length > 0) {

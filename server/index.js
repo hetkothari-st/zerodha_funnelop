@@ -10,6 +10,8 @@ import { createMasterRouter } from './auth/masterRoutes.js';
 import { createStateStore } from './kite/state.js';
 import { createHubClient } from './kite/hubClient.js';
 import { createKiteRouter } from './kite/routes.js';
+import { createContractsStore } from './kite/contracts.js';
+import { createContractsRouter } from './kite/contractsRoutes.js';
 import { createProfileAdmin } from './admin/profileAdmin.js';
 import { createAdminRouter } from './admin/routes.js';
 import { createNotifier } from './notify/notifier.js';
@@ -29,6 +31,7 @@ const master = createMasterLogin({ username: config.masterUsername, password: co
 console.log(`[server] master login: ${master.enabled ? 'enabled' : 'off (set MASTER_USERNAME and MASTER_PASSWORD)'}`);
 const auth = createAuthMiddleware({ verify: createTokenVerifier({ supabaseUrl: config.supabaseUrl }), profiles, master });
 const kiteSession = { accessToken: config.kiteAccessToken };
+const contracts = createContractsStore();
 
 const app = createApp({
     config,
@@ -40,6 +43,7 @@ const app = createApp({
             stateStore: createStateStore({ secret: config.hubSharedSecret }),
             hub: createHubClient({ hubUrl: config.hubUrl, secret: config.hubSharedSecret }),
         }),
+        createContractsRouter({ auth, contracts }),
         createAdminRouter({
             auth, profiles,
             profileAdmin: createProfileAdmin({ supabaseUrl: config.supabaseUrl, serviceKey: config.supabaseServiceKey }),
@@ -61,6 +65,7 @@ const app = createApp({
 app.listen(config.port, async () => {
     console.log(`[server] listening on :${config.port}`);
     console.log(`[server] supabase: ${config.supabaseUrl}`);
+    contracts.get().catch(() => {}); // warm the option-contract cache
     try {
         const ip = await (await fetch('https://api.ipify.org')).text();
         console.log(`[server] outbound IP: ${ip}  <-- WHITELIST THIS AT ZERODHA`);
