@@ -19,6 +19,8 @@ export function createMasterRouter({ master }) {
         const { username, password } = req.body || {};
         const name = master.checkCredentials(username, password);
         if (!name) {
+            const tried = typeof username === 'string' ? username.trim().slice(0, 40) : '';
+            console.warn(`[auth] master login rejected for username "${tried}"`);
             return res.status(401).json({ code: 'invalid_credentials', message: 'Wrong username or password.' });
         }
         const { token, expiresAt } = master.issue(name);

@@ -51,7 +51,8 @@ export function createMasterLogin({ username, password, users = [], hubSharedSec
             let match = null;
             // Check every account and both fields so timing doesn't reveal what was wrong.
             for (const a of accounts) {
-                const userOk = sameText(u.trim(), a.username);
+                // Usernames ignore case (phone keyboards capitalise the first letter).
+                const userOk = sameText(u.trim().toLowerCase(), a.username.toLowerCase());
                 const passOk = sameText(p, a.password);
                 if (userOk && passOk && !match) match = a.username;
             }

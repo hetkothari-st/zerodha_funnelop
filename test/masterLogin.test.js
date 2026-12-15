@@ -108,6 +108,10 @@ test('extra accounts from MASTER_USERS sign in under their own name', async () =
         assert.equal((await login(srv.url, { username: 'siddhu1', password: 'siddhu123' })).status, 401);
         assert.equal((await login(srv.url, { username: 'siddhu', password: 'second-pass' })).status, 401);
         assert.equal((await login(srv.url, { username: 'siddhu', password: 'siddhu123' })).status, 200);
+        // Username case does not matter; the account's own spelling is used.
+        const caps = await login(srv.url, { username: 'Siddhu1', password: 'second-pass' });
+        assert.equal(caps.status, 200);
+        assert.equal((await caps.json()).user.name, 'siddhu1');
     } finally { await srv.close(); }
 });
 
