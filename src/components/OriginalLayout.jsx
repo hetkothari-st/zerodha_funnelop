@@ -572,7 +572,7 @@ const OriginalLayout = memo(({
                         strike: strike.toString(),
                         type: type,
                         side: config.side,
-                        quantity: 25000,
+                        quantity: config.quantity,
                         expiry: config.expiry,
                         index: config.index
                     });
