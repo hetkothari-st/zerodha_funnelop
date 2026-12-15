@@ -28,7 +28,7 @@ export function createAuthMiddleware({ verify, profiles, master = null }) {
         if (master?.isMasterToken(token)) {
             const identity = master.verify(token);
             if (!identity) return sendError(res, 'unauthenticated');
-            req.auth = { ...identity, master: true, profile: master.profile(identity.sessionId) };
+            req.auth = { ...identity, master: true, profile: master.profile(identity.sessionId, identity.name) };
             return next();
         }
         try {

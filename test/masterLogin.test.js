@@ -79,3 +79,49 @@ test('not configured → login 404, master tokens rejected', async () => {
         assert.equal(a.status, 401);
     } finally { await srv.close(); }
 });
+
+test('parseMasterUsers reads name:password pairs', async () => {
+    const { parseMasterUsers } = await import('../server/auth/masterLogin.js');
+    assert.deepEqual(parseMasterUsers(' siddhu1:second-pass , b:p:q,bad,:x,y:'), [
+        { username: 'siddhu1', password: 'second-pass' },
+        { username: 'b', password: 'p:q' },
+    ]);
+    assert.deepEqual(parseMasterUsers(''), []);
+});
+
+test('extra accounts from MASTER_USERS sign in under their own name', async () => {
+    const { parseMasterUsers } = await import('../server/auth/masterLogin.js');
+    const multi = createMasterLogin({
+        username: 'siddhu', password: 'siddhu123',
+        users: parseMasterUsers('siddhu1:second-pass'), hubSharedSecret: SECRET,
+    });
+    const srv = await serve(multi);
+    try {
+        const res = await login(srv.url, { username: 'siddhu1', password: 'second-pass' });
+        assert.equal(res.status, 200);
+        const { token, user } = await res.json();
+        assert.equal(user.name, 'siddhu1');
+        assert.equal(multi.verify(token).name, 'siddhu1');
+        assert.equal(multi.profile('s', 'siddhu1').full_name, 'siddhu1');
+        assert.equal((await fetch(`${srv.url}/a`, { headers: { Authorization: `Bearer ${token}` } })).status, 200);
+        // Passwords are not interchangeable between accounts.
+        assert.equal((await login(srv.url, { username: 'siddhu1', password: 'siddhu123' })).status, 401);
+        assert.equal((await login(srv.url, { username: 'siddhu', password: 'second-pass' })).status, 401);
+        assert.equal((await login(srv.url, { username: 'siddhu', password: 'siddhu123' })).status, 200);
+    } finally { await srv.close(); }
+});
+
+test('removing an account from env revokes its tokens; old unnamed tokens map to the first account', () => {
+    const both = createMasterLogin({ username: 'siddhu', password: 'siddhu123', users: [{ username: 'siddhu1', password: 'x' }], hubSharedSecret: SECRET });
+    const token = both.issue('siddhu1').token;
+    const onlyFirst = createMasterLogin({ username: 'siddhu', password: 'siddhu123', hubSharedSecret: SECRET });
+    assert.equal(onlyFirst.verify(token), null);
+    const legacy = both.issue(); // no name given: the first account
+    assert.equal(onlyFirst.verify(legacy.token).name, 'siddhu');
+});
+
+test('MASTER_USERS alone enables master login', () => {
+    const m = createMasterLogin({ users: [{ username: 'siddhu1', password: 'x' }], hubSharedSecret: SECRET });
+    assert.equal(m.enabled, true);
+    assert.equal(m.checkCredentials('siddhu1', 'x'), 'siddhu1');
+});

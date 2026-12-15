@@ -1,10 +1,12 @@
 import crypto from 'crypto';
 
-// Fixed "master" login that works without Supabase. Credentials come from env
-// (MASTER_USERNAME / MASTER_PASSWORD); it is disabled when either is unset.
+// Fixed "master" logins that work without Supabase. Credentials come from env:
+// MASTER_USERNAME / MASTER_PASSWORD, plus any extra accounts in MASTER_USERS
+// ("name:password,name2:password2"). Disabled when no account is configured.
+// Every account is an admin; the token carries the account name for display.
 // Tokens are HMAC-signed with a key derived from HUB_SHARED_SECRET so the ws-hub
 // (which holds the same secret) can verify them too. Format:
-//   master.<base64url JSON {sub, session_id, exp}>.<base64url HMAC-SHA256>
+//   master.<base64url JSON {sub, session_id, exp, name}>.<base64url HMAC-SHA256>
 // Keep this format in sync with ws-hub/auth.cjs.
 
 export const MASTER_PREFIX = 'master.';
@@ -23,32 +25,48 @@ function sameText(a, b) {
     return crypto.timingSafeEqual(sha256(a), sha256(b));
 }
 
-export function createMasterLogin({ username, password, hubSharedSecret, now = Date.now }) {
-    const enabled = Boolean(username && password && hubSharedSecret);
+// "siddhu1:pass,other:pass2" -> [{ username, password }]. Splits on the first ':' so
+// passwords may contain ":" but not ","; spaces around entries are dropped.
+export function parseMasterUsers(value) {
+    return String(value || '').split(',').map((entry) => {
+        entry = entry.trim();
+        const i = entry.indexOf(':');
+        return i < 0 ? null : { username: entry.slice(0, i).trim(), password: entry.slice(i + 1) };
+    }).filter((a) => a && a.username && a.password);
+}
+
+export function createMasterLogin({ username, password, users = [], hubSharedSecret, now = Date.now }) {
+    const accounts = [...(username && password ? [{ username, password }] : []), ...users];
+    const enabled = Boolean(accounts.length && hubSharedSecret);
     const key = enabled ? masterSigningKey(hubSharedSecret) : null;
     const sign = (body) => b64url(crypto.createHmac('sha256', key).update(body).digest());
 
     return {
         enabled,
-        username: enabled ? username : null,
+        usernames: enabled ? accounts.map((a) => a.username) : [],
 
+        // Returns the matching account name, or null.
         checkCredentials(u, p) {
-            if (!enabled || typeof u !== 'string' || typeof p !== 'string') return false;
-            // Evaluate both so timing doesn't reveal which one was wrong.
-            const userOk = sameText(u.trim(), username);
-            const passOk = sameText(p, password);
-            return userOk && passOk;
+            if (!enabled || typeof u !== 'string' || typeof p !== 'string') return null;
+            let match = null;
+            // Check every account and both fields so timing doesn't reveal what was wrong.
+            for (const a of accounts) {
+                const userOk = sameText(u.trim(), a.username);
+                const passOk = sameText(p, a.password);
+                if (userOk && passOk && !match) match = a.username;
+            }
+            return match;
         },
 
-        issue() {
-            const payload = { sub: MASTER_USER_ID, session_id: `master-${crypto.randomUUID()}`, exp: now() + TTL_MS };
+        issue(name = accounts[0]?.username) {
+            const payload = { sub: MASTER_USER_ID, session_id: `master-${crypto.randomUUID()}`, exp: now() + TTL_MS, name };
             const body = b64url(JSON.stringify(payload));
             return { token: `${MASTER_PREFIX}${body}.${sign(body)}`, sessionId: payload.session_id, expiresAt: payload.exp };
         },
 
         isMasterToken: (token) => typeof token === 'string' && token.startsWith(MASTER_PREFIX),
 
-        // Returns { userId, sessionId } or null when the token is not valid.
+        // Returns { userId, sessionId, name } or null when the token is not valid.
         verify(token) {
             if (!enabled || typeof token !== 'string' || !token.startsWith(MASTER_PREFIX)) return null;
             const [body, sig] = token.slice(MASTER_PREFIX.length).split('.');
@@ -59,12 +77,16 @@ export function createMasterLogin({ username, password, hubSharedSecret, now = D
             let payload;
             try { payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
             if (payload?.sub !== MASTER_USER_ID || !payload.session_id || !(payload.exp > now())) return null;
-            return { userId: MASTER_USER_ID, sessionId: payload.session_id };
+            // Tokens issued before names were added belong to the first account.
+            const name = typeof payload.name === 'string' ? payload.name : accounts[0].username;
+            // An account removed from env loses its sessions right away.
+            if (!accounts.some((acc) => acc.username === name)) return null;
+            return { userId: MASTER_USER_ID, sessionId: payload.session_id, name };
         },
 
-        profile(sessionId) {
+        profile(sessionId, name = accounts[0]?.username) {
             return { id: MASTER_USER_ID, status: 'approved', role: 'admin', current_session_id: sessionId,
-                full_name: username, email: null, phone: null };
+                full_name: name, email: null, phone: null };
         },
     };
 }

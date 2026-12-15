@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { sendError } from './errors.js';
 
 // POST /api/master-login { username, password } -> { ok, token, expiresAt, user }
-// 404 when MASTER_USERNAME / MASTER_PASSWORD are not configured.
+// 404 when no master account is configured (MASTER_USERNAME/MASTER_PASSWORD or MASTER_USERS).
 export function createMasterRouter({ master }) {
     const router = express.Router();
     const limiter = rateLimit({
@@ -17,12 +17,13 @@ export function createMasterRouter({ master }) {
     router.post('/api/master-login', limiter, (req, res) => {
         if (!master.enabled) return sendError(res, 'not_found');
         const { username, password } = req.body || {};
-        if (!master.checkCredentials(username, password)) {
+        const name = master.checkCredentials(username, password);
+        if (!name) {
             return res.status(401).json({ code: 'invalid_credentials', message: 'Wrong username or password.' });
         }
-        const { token, expiresAt } = master.issue();
-        console.log('[auth] master login');
-        res.json({ ok: true, token, expiresAt, user: { name: master.username } });
+        const { token, expiresAt } = master.issue(name);
+        console.log(`[auth] master login: ${name}`);
+        res.json({ ok: true, token, expiresAt, user: { name } });
     });
 
     return router;

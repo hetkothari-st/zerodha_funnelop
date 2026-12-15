@@ -15,6 +15,8 @@ export function loadConfig(env, { defaultPort }) {
         // Fixed login that works without Supabase; off unless both are set.
         masterUsername: (env.MASTER_USERNAME || '').trim(),
         masterPassword: env.MASTER_PASSWORD || '',
+        // Extra fixed logins: "name:password,name2:password2".
+        masterUsers: env.MASTER_USERS || '',
         kiteApiKey: env.ZERODHA_API_KEY || '',
         kiteApiSecret: env.ZERODHA_API_SECRET || '',
         kiteAccessToken: env.ZERODHA_ACCESS_TOKEN || '',

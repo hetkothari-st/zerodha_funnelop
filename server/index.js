@@ -5,7 +5,7 @@ import { createApp } from './app.js';
 import { createTokenVerifier } from './auth/verifyToken.js';
 import { createProfileStore, supabaseProfileFetcher } from './auth/profileStore.js';
 import { createAuthMiddleware } from './auth/middleware.js';
-import { createMasterLogin } from './auth/masterLogin.js';
+import { createMasterLogin, parseMasterUsers } from './auth/masterLogin.js';
 import { createMasterRouter } from './auth/masterRoutes.js';
 import { createStateStore } from './kite/state.js';
 import { createHubClient } from './kite/hubClient.js';
@@ -27,8 +27,11 @@ if (!config.billingEnabled) console.warn('[server] Razorpay not configured — b
 const profiles = createProfileStore({
     fetchProfile: supabaseProfileFetcher({ supabaseUrl: config.supabaseUrl, serviceKey: config.supabaseServiceKey }),
 });
-const master = createMasterLogin({ username: config.masterUsername, password: config.masterPassword, hubSharedSecret: config.hubSharedSecret });
-console.log(`[server] master login: ${master.enabled ? 'enabled' : 'off (set MASTER_USERNAME and MASTER_PASSWORD)'}`);
+const master = createMasterLogin({
+    username: config.masterUsername, password: config.masterPassword,
+    users: parseMasterUsers(config.masterUsers), hubSharedSecret: config.hubSharedSecret,
+});
+console.log(`[server] master login: ${master.enabled ? `enabled for ${master.usernames.join(', ')}` : 'off (set MASTER_USERNAME and MASTER_PASSWORD, or MASTER_USERS)'}`);
 const auth = createAuthMiddleware({ verify: createTokenVerifier({ supabaseUrl: config.supabaseUrl }), profiles, master });
 const kiteSession = { accessToken: config.kiteAccessToken };
 const contracts = createContractsStore();
